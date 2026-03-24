@@ -370,6 +370,7 @@ const (
 	fieldPostUp
 	fieldPreDown
 	fieldPostDown
+	fieldIncludedApplications
 	fieldPeerSection
 	fieldPublicKey
 	fieldPresharedKey
@@ -421,6 +422,8 @@ func (s stringSpan) field() field {
 		return fieldPreDown
 	case s.isCaselessSame("PostDown"):
 		return fieldPostDown
+	case s.isCaselessSame("IncludedApplications"):
+		return fieldIncludedApplications
 	}
 	return fieldInvalid
 }
@@ -518,7 +521,7 @@ func (hsa *highlightSpanArray) highlightValue(parent, s stringSpan, section fiel
 		hsa.append(parent.s, s, validateHighlight(s.isValidMTU(), highlightMTU))
 	case fieldTable:
 		hsa.append(parent.s, s, validateHighlight(s.isValidTable(), highlightTable))
-	case fieldPreUp, fieldPostUp, fieldPreDown, fieldPostDown:
+	case fieldPreUp, fieldPostUp, fieldPreDown, fieldPostDown, fieldIncludedApplications:
 		hsa.append(parent.s, s, validateHighlight(s.isValidPrePostUpDown(), highlightCmd))
 	case fieldListenPort:
 		hsa.append(parent.s, s, validateHighlight(s.isValidPort(), highlightPort))

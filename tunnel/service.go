@@ -21,6 +21,7 @@ import (
 	"golang.zx2c4.com/wireguard/windows/elevate"
 	"golang.zx2c4.com/wireguard/windows/ringlogger"
 	"golang.zx2c4.com/wireguard/windows/services"
+	"golang.zx2c4.com/wireguard/windows/splittunnel"
 	"golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
 )
 
@@ -83,6 +84,18 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		if logErr == nil && adapter != nil && config != nil {
 			logErr = runScriptCommand(config.Interface.PreDown, config.Name)
 		}
+		if config != nil && config.HasSplitTunnelApplications() {
+			client, splitErr := splittunnel.Dial()
+			if splitErr != nil {
+				log.Printf("Unable to connect to split-tunnel control service for cleanup: %v", splitErr)
+			} else {
+				_, splitErr = client.RemovePolicy(config.Name)
+				if splitErr != nil {
+					log.Printf("Unable to remove split-tunnel policy: %v", splitErr)
+				}
+				client.Close()
+			}
+		}
 		if watcher != nil {
 			watcher.Destroy()
 		}
@@ -114,7 +127,11 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		return
 	}
 	config.DeduplicateNetworkEntries()
-
+	err = config.ValidateSplitTunnelApplications(true)
+	if err != nil {
+		serviceError = services.ErrorLoadConfiguration
+		return
+	}
 	log.SetPrefix(fmt.Sprintf("[%s] ", config.Name))
 
 	services.PrintStarting()
@@ -213,6 +230,55 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 	}
 	watcher.Configure(adapter, config, luid)
 
+	if config.HasSplitTunnelApplications() {
+		req, buildErr := splittunnel.BuildApplyPolicyRequest(config, luid)
+		if buildErr != nil {
+			err = fmt.Errorf("unable to build split-tunnel policy request: %w", buildErr)
+			serviceError = services.ErrorLoadConfiguration
+			return
+		}
+		splitErr := splittunnel.EnsureServiceRunning()
+		if splitErr != nil {
+			err = fmt.Errorf("unable to start split-tunnel control service: %w", splitErr)
+			serviceError = services.ErrorSplitTunnelUnsupported
+			return
+		}
+		client, splitErr := splittunnel.Dial()
+		if splitErr != nil {
+			err = fmt.Errorf("unable to connect to split-tunnel control service: %w", splitErr)
+			serviceError = services.ErrorSplitTunnelUnsupported
+			return
+		}
+		health, splitErr := client.Health()
+		if health != nil {
+			serviceError = splitTunnelServiceError(health.ResultCode)
+		}
+		if splitErr == nil {
+			if !health.Ready || !health.Enforcing {
+				message := health.Message
+				if message == "" {
+					message = "split-tunnel enforcement backend is not ready"
+				}
+				splitErr = fmt.Errorf("%s", message)
+			}
+		}
+		if splitErr == nil {
+			serviceError = services.ErrorSplitTunnelUnsupported
+		}
+		if splitErr == nil {
+			apply, applyErr := client.ApplyPolicy(req)
+			splitErr = applyErr
+			if apply != nil {
+				serviceError = splitTunnelServiceError(apply.ResultCode)
+			}
+		}
+		client.Close()
+		if splitErr != nil {
+			err = fmt.Errorf("unable to apply split-tunnel policy: %w", splitErr)
+			return
+		}
+	}
+
 	err = runScriptCommand(config.Interface.PostUp, config.Name)
 	if err != nil {
 		serviceError = services.ErrorRunScript
@@ -244,6 +310,21 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 			serviceError, err = e.serviceError, e.err
 			return
 		}
+	}
+}
+
+func splitTunnelServiceError(code splittunnel.ResultCode) services.Error {
+	switch code {
+	case splittunnel.ResultCodeDriverNotPresent:
+		return services.ErrorSplitTunnelDriverMissing
+	case splittunnel.ResultCodeDriverNotReady:
+		return services.ErrorSplitTunnelDriverNotReady
+	case splittunnel.ResultCodeVersionMismatch:
+		return services.ErrorSplitTunnelVersionMismatch
+	case splittunnel.ResultCodeOK:
+		return services.ErrorSuccess
+	default:
+		return services.ErrorSplitTunnelUnsupported
 	}
 }
 

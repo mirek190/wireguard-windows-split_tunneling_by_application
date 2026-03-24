@@ -11,6 +11,8 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -39,17 +41,18 @@ type Config struct {
 }
 
 type Interface struct {
-	PrivateKey Key
-	Addresses  []netip.Prefix
-	ListenPort uint16
-	MTU        uint16
-	DNS        []netip.Addr
-	DNSSearch  []string
-	PreUp      string
-	PostUp     string
-	PreDown    string
-	PostDown   string
-	TableOff   bool
+	PrivateKey           Key
+	Addresses            []netip.Prefix
+	ListenPort           uint16
+	MTU                  uint16
+	DNS                  []netip.Addr
+	DNSSearch            []string
+	PreUp                string
+	PostUp               string
+	PreDown              string
+	PostDown             string
+	TableOff             bool
+	IncludedApplications []string
 }
 
 type Peer struct {
@@ -223,6 +226,19 @@ func (conf *Config) DeduplicateNetworkEntries() {
 	}
 	conf.Interface.DNS = conf.Interface.DNS[:i]
 
+	m = make(map[string]bool, len(conf.Interface.IncludedApplications))
+	i = 0
+	for _, application := range conf.Interface.IncludedApplications {
+		s := strings.ToLower(filepath.Clean(application))
+		if m[s] {
+			continue
+		}
+		m[s] = true
+		conf.Interface.IncludedApplications[i] = application
+		i++
+	}
+	conf.Interface.IncludedApplications = conf.Interface.IncludedApplications[:i]
+
 	for _, peer := range conf.Peers {
 		m = make(map[string]bool, len(peer.AllowedIPs))
 		i = 0
@@ -237,6 +253,62 @@ func (conf *Config) DeduplicateNetworkEntries() {
 		}
 		peer.AllowedIPs = peer.AllowedIPs[:i]
 	}
+}
+
+func (conf *Config) HasSplitTunnelApplications() bool {
+	return len(conf.Interface.IncludedApplications) > 0
+}
+
+func (conf *Config) IsFullTunnel() bool {
+	for _, peer := range conf.Peers {
+		for _, allowedip := range peer.AllowedIPs {
+			if allowedip.Bits() == 0 && allowedip == allowedip.Masked() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (conf *Config) ValidateSplitTunnelApplications(checkExists bool) error {
+	if !conf.HasSplitTunnelApplications() {
+		return nil
+	}
+	if conf.Interface.TableOff {
+		return &ParseError{l18n.Sprintf("Application split tunneling requires Table to be enabled"), "Table = off"}
+	}
+	if !conf.IsFullTunnel() {
+		return &ParseError{l18n.Sprintf("Application split tunneling requires a full-tunnel AllowedIPs default route"), "IncludedApplications"}
+	}
+	if len(conf.Interface.DNS) == 0 {
+		return &ParseError{l18n.Sprintf("Application split tunneling requires explicit DNS servers"), "IncludedApplications"}
+	}
+
+	seen := make(map[string]bool, len(conf.Interface.IncludedApplications))
+	for _, application := range conf.Interface.IncludedApplications {
+		cleaned := filepath.Clean(application)
+		if !filepath.IsAbs(cleaned) {
+			return &ParseError{l18n.Sprintf("Included application path must be absolute"), application}
+		}
+		if !strings.EqualFold(filepath.Ext(cleaned), ".exe") {
+			return &ParseError{l18n.Sprintf("Included application must be an .exe path"), application}
+		}
+		key := strings.ToLower(cleaned)
+		if seen[key] {
+			return &ParseError{l18n.Sprintf("Duplicate included application"), application}
+		}
+		seen[key] = true
+		if checkExists {
+			info, err := os.Stat(cleaned)
+			if err != nil {
+				return &ParseError{l18n.Sprintf("Included application path does not exist"), application}
+			}
+			if info.IsDir() {
+				return &ParseError{l18n.Sprintf("Included application path must point to a file"), application}
+			}
+		}
+	}
+	return nil
 }
 
 func (conf *Config) Redact() {

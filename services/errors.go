@@ -30,6 +30,10 @@ const (
 	ErrorEnumerateSessions
 	ErrorDropPrivileges
 	ErrorRunScript
+	ErrorSplitTunnelUnsupported
+	ErrorSplitTunnelDriverMissing
+	ErrorSplitTunnelDriverNotReady
+	ErrorSplitTunnelVersionMismatch
 	ErrorWin32
 )
 
@@ -67,6 +71,14 @@ func (e Error) Error() string {
 		return "Unable to drop privileges"
 	case ErrorRunScript:
 		return "An error occurred while running a configuration script command"
+	case ErrorSplitTunnelUnsupported:
+		return "Application split tunneling is not supported by this build"
+	case ErrorSplitTunnelDriverMissing:
+		return "Application split tunneling driver is not installed"
+	case ErrorSplitTunnelDriverNotReady:
+		return "Application split tunneling driver is not ready"
+	case ErrorSplitTunnelVersionMismatch:
+		return "Application split tunneling service/driver version mismatch"
 	case ErrorWin32:
 		return "An internal Windows error has occurred"
 	default:

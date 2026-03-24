@@ -18,11 +18,13 @@ Address = 10.192.122.1/24
 Address = 10.10.0.1/16 
 PrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk= 
 ListenPort = 51820  #comments don't matter
+DNS = 10.0.0.2
+IncludedApplications = C:\Program Files\App One\app1.exe, C:\Program Files\App Two\app2.exe
 
 [Peer] 
 PublicKey   =   xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=    
 Endpoint = 192.95.5.67:1234 
-AllowedIPs = 10.192.122.3/32, 10.192.124.1/24
+AllowedIPs = 10.192.122.3/32, 10.192.124.1/24, 0.0.0.0/0
 
 [Peer] 
 PublicKey = TrMvSoP4jYQlY6RIzBgbssQqY3vxI2Pi+y71lOWWXX0= 
@@ -80,13 +82,16 @@ func TestFromWgQuick(t *testing.T) {
 	conf, err := FromWgQuick(testInput, "test")
 	if noError(t, err) {
 		lenTest(t, conf.Interface.Addresses, 2)
-		contains(t, conf.Interface.Addresses, netip.PrefixFrom(netip.AddrFrom4([4]byte{0, 10, 0, 1}), 16))
+		contains(t, conf.Interface.Addresses, netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 10, 0, 1}), 16))
 		contains(t, conf.Interface.Addresses, netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 192, 122, 1}), 24))
 		equal(t, "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=", conf.Interface.PrivateKey.String())
 		equal(t, uint16(51820), conf.Interface.ListenPort)
+		lenTest(t, conf.Interface.IncludedApplications, 2)
+		equal(t, `C:\Program Files\App One\app1.exe`, conf.Interface.IncludedApplications[0])
+		equal(t, `C:\Program Files\App Two\app2.exe`, conf.Interface.IncludedApplications[1])
 
 		lenTest(t, conf.Peers, 3)
-		lenTest(t, conf.Peers[0].AllowedIPs, 2)
+		lenTest(t, conf.Peers[0].AllowedIPs, 3)
 		equal(t, Endpoint{Host: "192.95.5.67", Port: 1234}, conf.Peers[0].Endpoint)
 		equal(t, "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=", conf.Peers[0].PublicKey.String())
 
@@ -99,6 +104,50 @@ func TestFromWgQuick(t *testing.T) {
 		equal(t, Endpoint{Host: "test.wireguard.com", Port: 18981}, conf.Peers[2].Endpoint)
 		equal(t, "gN65BkIKy1eCE9pP1wdc8ROUtkHLF2PfAqYdyYBz6EA=", conf.Peers[2].PublicKey.String())
 		equal(t, "TrMvSoP4jYQlY6RIzBgbssQqY3vxI2Pi+y71lOWWXX0=", conf.Peers[2].PresharedKey.String())
+	}
+}
+
+func TestSplitTunnelValidation(t *testing.T) {
+	conf, err := FromWgQuick(`
+[Interface]
+PrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=
+DNS = 10.0.0.2
+IncludedApplications = relative.exe
+
+[Peer]
+PublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=
+AllowedIPs = 0.0.0.0/0
+`, "test")
+	if conf != nil || err == nil {
+		t.Fatal("expected relative application path to fail")
+	}
+
+	conf, err = FromWgQuick(`
+[Interface]
+PrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=
+DNS = 10.0.0.2
+IncludedApplications = C:\Program Files\App One\app1.exe
+Table = off
+
+[Peer]
+PublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=
+AllowedIPs = 0.0.0.0/0
+`, "test")
+	if conf != nil || err == nil {
+		t.Fatal("expected Table = off to fail when IncludedApplications is set")
+	}
+
+	conf, err = FromWgQuick(`
+[Interface]
+PrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=
+IncludedApplications = C:\Program Files\App One\app1.exe
+
+[Peer]
+PublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=
+AllowedIPs = 0.0.0.0/0
+`, "test")
+	if conf != nil || err == nil {
+		t.Fatal("expected missing DNS to fail when IncludedApplications is set")
 	}
 }
 

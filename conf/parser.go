@@ -255,6 +255,12 @@ func FromWgQuick(s, name string) (*Config, error) {
 					return nil, err
 				}
 				conf.Interface.TableOff = tableOff
+			case "includedapplications":
+				applications, err := splitList(val)
+				if err != nil {
+					return nil, err
+				}
+				conf.Interface.IncludedApplications = append(conf.Interface.IncludedApplications, applications...)
 			default:
 				return nil, &ParseError{l18n.Sprintf("Invalid key for [Interface] section"), key}
 			}
@@ -311,6 +317,9 @@ func FromWgQuick(s, name string) (*Config, error) {
 			return nil, &ParseError{l18n.Sprintf("All peers must have public keys"), l18n.Sprintf("[none specified]")}
 		}
 	}
+	if err := conf.ValidateSplitTunnelApplications(false); err != nil {
+		return nil, err
+	}
 
 	return &conf, nil
 }
@@ -336,15 +345,16 @@ func FromDriverConfiguration(interfaze *driver.Interface, existingConfig *Config
 	conf := Config{
 		Name: existingConfig.Name,
 		Interface: Interface{
-			Addresses: existingConfig.Interface.Addresses,
-			DNS:       existingConfig.Interface.DNS,
-			DNSSearch: existingConfig.Interface.DNSSearch,
-			MTU:       existingConfig.Interface.MTU,
-			PreUp:     existingConfig.Interface.PreUp,
-			PostUp:    existingConfig.Interface.PostUp,
-			PreDown:   existingConfig.Interface.PreDown,
-			PostDown:  existingConfig.Interface.PostDown,
-			TableOff:  existingConfig.Interface.TableOff,
+			Addresses:            existingConfig.Interface.Addresses,
+			DNS:                  existingConfig.Interface.DNS,
+			DNSSearch:            existingConfig.Interface.DNSSearch,
+			MTU:                  existingConfig.Interface.MTU,
+			PreUp:                existingConfig.Interface.PreUp,
+			PostUp:               existingConfig.Interface.PostUp,
+			PreDown:              existingConfig.Interface.PreDown,
+			PostDown:             existingConfig.Interface.PostDown,
+			TableOff:             existingConfig.Interface.TableOff,
+			IncludedApplications: existingConfig.Interface.IncludedApplications,
 		},
 	}
 	if interfaze.Flags&driver.InterfaceHasPrivateKey != 0 {

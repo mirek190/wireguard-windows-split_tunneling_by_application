@@ -25,6 +25,7 @@ import (
 	"golang.zx2c4.com/wireguard/windows/l18n"
 	"golang.zx2c4.com/wireguard/windows/manager"
 	"golang.zx2c4.com/wireguard/windows/ringlogger"
+	"golang.zx2c4.com/wireguard/windows/splittunnel"
 	"golang.zx2c4.com/wireguard/windows/tunnel"
 	"golang.zx2c4.com/wireguard/windows/ui"
 	"golang.zx2c4.com/wireguard/windows/updater"
@@ -68,10 +69,18 @@ func usage() {
 		l18n.Sprintf("(no argument): elevate and install manager service"),
 		"/installmanagerservice",
 		"/installtunnelservice CONFIG_PATH",
+		"/installsplittunneldriver",
+		"/installsplittunnelservice",
 		"/uninstallmanagerservice",
 		"/uninstalltunnelservice TUNNEL_NAME",
+		"/uninstallsplittunneldriver",
+		"/uninstallsplittunnelservice",
 		"/managerservice",
 		"/tunnelservice CONFIG_PATH",
+		"/splittunnelservice",
+		"/splittunnelhealth",
+		"/splittunnelquery TUNNEL_NAME",
+		"/splittunnelstats TUNNEL_NAME",
 		"/ui CMD_READ_HANDLE CMD_WRITE_HANDLE CMD_EVENT_HANDLE LOG_MAPPING_HANDLE",
 		"/dumplog [/tail]",
 		"/update",
@@ -83,6 +92,73 @@ func usage() {
 	}
 	info(l18n.Sprintf("Command Line Options"), "Usage: %s [\n%s]", os.Args[0], builder.String())
 	os.Exit(1)
+}
+
+func printSplitTunnelHealth() error {
+	client, err := splittunnel.Dial()
+	if err != nil {
+		log.Printf("Split-tunnel health fell back to direct driver query because pipe %q was unavailable: %v", splittunnel.PipePath, err)
+		backend := splittunnel.NewDefaultBackend(nil)
+		health := backend.Health()
+		log.Printf("Split-tunnel health: backend=%s ready=%t enforcing=%t driver_loaded=%t code=%s message=%s",
+			health.Backend, health.Ready, health.Enforcing, health.DriverLoaded, health.ResultCode.String(), health.Message)
+		if health.ResultCode != splittunnel.ResultCodeOK {
+			return err
+		}
+		return nil
+	}
+	defer client.Close()
+	health, err := client.Health()
+	if health != nil {
+		log.Printf("Split-tunnel health: backend=%s ready=%t enforcing=%t driver_loaded=%t code=%s message=%s",
+			health.Backend, health.Ready, health.Enforcing, health.DriverLoaded, health.ResultCode.String(), health.Message)
+	}
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func printSplitTunnelQuery(tunnelName string) error {
+	client, err := splittunnel.Dial()
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	query, err := client.QueryPolicy(tunnelName)
+	if query != nil {
+		log.Printf("Split-tunnel policy: tunnel=%s result=%s present=%t generation=%d applied=%t enforcing=%t ipv4=%t ipv6=%t fail_closed=%t apps=%d",
+			tunnelName, query.ResultCode.String(), query.Present, query.Generation, query.BackendApplied, query.BackendEnforcing, query.EnableIPv4, query.EnableIPv6, query.FailClosed, len(query.IncludedApps))
+		for _, app := range query.IncludedApps {
+			log.Printf("  app=%s", app)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func printSplitTunnelStats(tunnelName string) error {
+	client, err := splittunnel.Dial()
+	if err != nil {
+		log.Printf("Split-tunnel stats fell back to direct driver query because pipe %q was unavailable: %v", splittunnel.PipePath, err)
+		backend := splittunnel.NewDefaultBackend(nil)
+		stats := backend.QueryStats(tunnelName)
+		log.Printf("Split-tunnel stats: tunnel=%s result=%s present=%t generation=%d applied=%t enforcing=%t matches=%d blocks=%d proxy_active=%d proxy_tx_bytes=%d proxy_rx_bytes=%d",
+			tunnelName, stats.ResultCode.String(), stats.Present, stats.Generation, stats.BackendApplied, stats.BackendEnforcing, stats.MatchCount, stats.BlockCount, stats.ProxyActive, stats.ProxyTxBytes, stats.ProxyRxBytes)
+		return nil
+	}
+	defer client.Close()
+	stats, err := client.QueryStats(tunnelName)
+	if stats != nil {
+		log.Printf("Split-tunnel stats: tunnel=%s result=%s present=%t generation=%d applied=%t enforcing=%t matches=%d blocks=%d proxy_active=%d proxy_tx_bytes=%d proxy_rx_bytes=%d",
+			tunnelName, stats.ResultCode.String(), stats.Present, stats.Generation, stats.BackendApplied, stats.BackendEnforcing, stats.MatchCount, stats.BlockCount, stats.ProxyActive, stats.ProxyTxBytes, stats.ProxyRxBytes)
+	}
+	if err != nil {
+		return err
+	}
+	return nil
 }
 
 func checkForWow64() {
@@ -188,6 +264,9 @@ func main() {
 		err := manager.InstallManager()
 		if err != nil {
 			if err == manager.ErrManagerAlreadyRunning {
+				if ui.RaiseUI() {
+					return
+				}
 				checkForAdminDesktop()
 			}
 			fatal(err)
@@ -223,6 +302,24 @@ func main() {
 			fatal(err)
 		}
 		return
+	case "/installsplittunnelservice":
+		if len(os.Args) != 2 {
+			usage()
+		}
+		err := splittunnel.InstallService()
+		if err != nil {
+			fatal(err)
+		}
+		return
+	case "/installsplittunneldriver":
+		if len(os.Args) != 2 {
+			usage()
+		}
+		err := splittunnel.InstallDriver()
+		if err != nil {
+			fatal(err)
+		}
+		return
 	case "/uninstalltunnelservice":
 		if len(os.Args) != 3 {
 			usage()
@@ -232,11 +329,65 @@ func main() {
 			fatal(err)
 		}
 		return
+	case "/uninstallsplittunnelservice":
+		if len(os.Args) != 2 {
+			usage()
+		}
+		err := splittunnel.UninstallService()
+		if err != nil {
+			fatal(err)
+		}
+		return
+	case "/uninstallsplittunneldriver":
+		if len(os.Args) != 2 {
+			usage()
+		}
+		err := splittunnel.UninstallDriver()
+		if err != nil {
+			fatal(err)
+		}
+		return
 	case "/tunnelservice":
 		if len(os.Args) != 3 {
 			usage()
 		}
 		err := tunnel.Run(os.Args[2])
+		if err != nil {
+			fatal(err)
+		}
+		return
+	case "/splittunnelservice":
+		if len(os.Args) != 2 {
+			usage()
+		}
+		err := splittunnel.Run()
+		if err != nil {
+			fatal(err)
+		}
+		return
+	case "/splittunnelhealth":
+		if len(os.Args) != 2 {
+			usage()
+		}
+		err := printSplitTunnelHealth()
+		if err != nil {
+			fatal(err)
+		}
+		return
+	case "/splittunnelquery":
+		if len(os.Args) != 3 {
+			usage()
+		}
+		err := printSplitTunnelQuery(os.Args[2])
+		if err != nil {
+			fatal(err)
+		}
+		return
+	case "/splittunnelstats":
+		if len(os.Args) != 3 {
+			usage()
+		}
+		err := printSplitTunnelStats(os.Args[2])
 		if err != nil {
 			fatal(err)
 		}

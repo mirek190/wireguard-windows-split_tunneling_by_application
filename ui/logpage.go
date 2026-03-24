@@ -37,6 +37,9 @@ func NewLogPage() (*LogPage, error) {
 		return nil, err
 	}
 	disposables.Add(lp)
+	if err := initTheme(); err != nil {
+		return nil, err
+	}
 
 	lp.Disposing().Attach(func() {
 		lp.model.quit <- true
@@ -44,6 +47,9 @@ func NewLogPage() (*LogPage, error) {
 
 	lp.SetTitle(l18n.Sprintf("Log"))
 	lp.SetLayout(walk.NewVBoxLayout())
+	lp.SetBackground(pageBackgroundBrush)
+	lp.Layout().SetMargins(walk.Margins{10, 10, 10, 10})
+	lp.Layout().SetSpacing(10)
 
 	if lp.logView, err = walk.NewTableView(lp); err != nil {
 		return nil, err
@@ -103,8 +109,10 @@ func NewLogPage() (*LogPage, error) {
 	if err != nil {
 		return nil, err
 	}
+	buttonsContainer.SetBackground(pageBackgroundBrush)
 	buttonsContainer.SetLayout(walk.NewHBoxLayout())
 	buttonsContainer.Layout().SetMargins(walk.Margins{})
+	buttonsContainer.Layout().SetSpacing(8)
 
 	walk.NewHSpacer(buttonsContainer)
 
@@ -113,6 +121,7 @@ func NewLogPage() (*LogPage, error) {
 		return nil, err
 	}
 	saveButton.SetText(l18n.Sprintf("&Save"))
+	saveButton.SetMinMaxSize(walk.Size{110, 34}, walk.Size{110, 34})
 	saveButton.Clicked().Attach(lp.onSave)
 
 	disposables.Spare()

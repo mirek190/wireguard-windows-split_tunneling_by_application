@@ -6,7 +6,9 @@
 package ui
 
 import (
+	"fmt"
 	"net/netip"
+	"path/filepath"
 	"strings"
 
 	"github.com/lxn/walk"
@@ -24,6 +26,9 @@ type EditDialog struct {
 	nameEdit                        *walk.LineEdit
 	pubkeyEdit                      *walk.LineEdit
 	syntaxEdit                      *syntax.SyntaxEdit
+	includedAppsListContainer       *walk.Composite
+	addIncludedAppsButton           *walk.PushButton
+	clearIncludedAppsButton         *walk.PushButton
 	blockUntunneledTrafficCB        *walk.CheckBox
 	saveButton                      *walk.PushButton
 	config                          conf.Config
@@ -67,8 +72,8 @@ func newEditDialog(owner walk.Form, tunnel *manager.Tunnel) (*EditDialog, error)
 	}
 
 	layout := walk.NewGridLayout()
-	layout.SetSpacing(6)
-	layout.SetMargins(walk.Margins{10, 10, 10, 10})
+	layout.SetSpacing(10)
+	layout.SetMargins(walk.Margins{14, 14, 14, 14})
 	layout.SetColumnStretchFactor(1, 3)
 
 	if dlg.Dialog, err = walk.NewDialog(owner); err != nil {
@@ -78,7 +83,10 @@ func newEditDialog(owner walk.Form, tunnel *manager.Tunnel) (*EditDialog, error)
 	dlg.SetIcon(owner.Icon())
 	dlg.SetTitle(title)
 	dlg.SetLayout(layout)
-	dlg.SetMinMaxSize(walk.Size{500, 400}, walk.Size{0, 0})
+	dlg.SetMinMaxSize(walk.Size{620, 420}, walk.Size{0, 0})
+	if err := applyWindowTheme(dlg); err != nil {
+		return nil, err
+	}
 	if icon, err := loadSystemIcon("imageres", -114, 32); err == nil {
 		dlg.SetIcon(icon)
 	}
@@ -118,13 +126,72 @@ func newEditDialog(owner walk.Form, tunnel *manager.Tunnel) (*EditDialog, error)
 	}
 	layout.SetRange(dlg.syntaxEdit, walk.Rectangle{0, 2, 2, 1})
 
+	includedAppsContainer, err := walk.NewComposite(dlg)
+	if err != nil {
+		return nil, err
+	}
+	layout.SetRange(includedAppsContainer, walk.Rectangle{0, 3, 2, 1})
+	includedAppsContainer.SetBackground(panelBackgroundBrush)
+	includedAppsLayout := walk.NewGridLayout()
+	includedAppsLayout.SetSpacing(10)
+	includedAppsLayout.SetMargins(walk.Margins{10, 10, 10, 10})
+	includedAppsLayout.SetColumnStretchFactor(1, 1)
+	includedAppsContainer.SetLayout(includedAppsLayout)
+
+	includedAppsLabel, err := walk.NewTextLabel(includedAppsContainer)
+	if err != nil {
+		return nil, err
+	}
+	includedAppsLayout.SetRange(includedAppsLabel, walk.Rectangle{0, 0, 1, 1})
+	includedAppsLabel.SetTextAlignment(walk.AlignHFarVNear)
+	includedAppsLabel.SetText(l18n.Sprintf("Included applications:"))
+
+	if dlg.includedAppsListContainer, err = walk.NewComposite(includedAppsContainer); err != nil {
+		return nil, err
+	}
+	includedAppsLayout.SetRange(dlg.includedAppsListContainer, walk.Rectangle{1, 0, 1, 2})
+	dlg.includedAppsListContainer.SetBackground(panelBackgroundBrush)
+	includedAppsRowsLayout := walk.NewVBoxLayout()
+	includedAppsRowsLayout.SetMargins(walk.Margins{})
+	includedAppsRowsLayout.SetSpacing(6)
+	dlg.includedAppsListContainer.SetLayout(includedAppsRowsLayout)
+	dlg.includedAppsListContainer.SetMinMaxSize(walk.Size{320, 72}, walk.Size{0, 0})
+
+	includedAppsButtons, err := walk.NewComposite(includedAppsContainer)
+	if err != nil {
+		return nil, err
+	}
+	includedAppsLayout.SetRange(includedAppsButtons, walk.Rectangle{2, 0, 1, 2})
+	includedAppsButtons.SetMinMaxSize(walk.Size{150, 0}, walk.Size{150, 0})
+	includedAppsButtons.SetBackground(panelBackgroundBrush)
+	includedAppsButtons.SetLayout(walk.NewVBoxLayout())
+	includedAppsButtons.Layout().SetMargins(walk.Margins{})
+	includedAppsButtons.Layout().SetSpacing(8)
+
+	if dlg.addIncludedAppsButton, err = walk.NewPushButton(includedAppsButtons); err != nil {
+		return nil, err
+	}
+	dlg.addIncludedAppsButton.SetText(l18n.Sprintf("&Add apps..."))
+	dlg.addIncludedAppsButton.SetMinMaxSize(walk.Size{150, 0}, walk.Size{150, 0})
+	dlg.addIncludedAppsButton.Clicked().Attach(dlg.onAddIncludedApplicationsClicked)
+
+	if dlg.clearIncludedAppsButton, err = walk.NewPushButton(includedAppsButtons); err != nil {
+		return nil, err
+	}
+	dlg.clearIncludedAppsButton.SetText(l18n.Sprintf("C&lear"))
+	dlg.clearIncludedAppsButton.SetMinMaxSize(walk.Size{150, 0}, walk.Size{150, 0})
+	dlg.clearIncludedAppsButton.Clicked().Attach(dlg.onClearIncludedApplicationsClicked)
+
+	walk.NewVSpacer(includedAppsButtons)
+
 	buttonsContainer, err := walk.NewComposite(dlg)
 	if err != nil {
 		return nil, err
 	}
-	layout.SetRange(buttonsContainer, walk.Rectangle{0, 3, 2, 1})
+	layout.SetRange(buttonsContainer, walk.Rectangle{0, 4, 2, 1})
 	buttonsContainer.SetLayout(walk.NewHBoxLayout())
 	buttonsContainer.Layout().SetMargins(walk.Margins{})
+	buttonsContainer.Layout().SetSpacing(8)
 
 	if dlg.blockUntunneledTrafficCB, err = walk.NewCheckBox(buttonsContainer); err != nil {
 		return nil, err
@@ -140,6 +207,7 @@ func newEditDialog(owner walk.Form, tunnel *manager.Tunnel) (*EditDialog, error)
 		return nil, err
 	}
 	dlg.saveButton.SetText(l18n.Sprintf("&Save"))
+	dlg.saveButton.SetMinMaxSize(walk.Size{110, 36}, walk.Size{110, 36})
 	dlg.saveButton.Clicked().Attach(dlg.onSaveButtonClicked)
 
 	cancelButton, err := walk.NewPushButton(buttonsContainer)
@@ -147,6 +215,7 @@ func newEditDialog(owner walk.Form, tunnel *manager.Tunnel) (*EditDialog, error)
 		return nil, err
 	}
 	cancelButton.SetText(l18n.Sprintf("Cancel"))
+	cancelButton.SetMinMaxSize(walk.Size{110, 36}, walk.Size{110, 36})
 	cancelButton.Clicked().Attach(dlg.Cancel)
 
 	dlg.SetCancelButton(cancelButton)
@@ -154,7 +223,9 @@ func newEditDialog(owner walk.Form, tunnel *manager.Tunnel) (*EditDialog, error)
 
 	dlg.syntaxEdit.PrivateKeyChanged().Attach(dlg.onSyntaxEditPrivateKeyChanged)
 	dlg.syntaxEdit.BlockUntunneledTrafficStateChanged().Attach(dlg.onBlockUntunneledTrafficStateChanged)
+	dlg.syntaxEdit.TextChanged().Attach(dlg.syncIncludedApplicationsList)
 	dlg.syntaxEdit.SetText(dlg.config.ToWgQuick())
+	dlg.syncIncludedApplicationsList()
 
 	// Insert a dummy label immediately preceding syntaxEdit to have screen readers read it.
 	// Otherwise they fallback to "RichEdit Control".
@@ -305,6 +376,166 @@ func (dlg *EditDialog) onSyntaxEditPrivateKeyChanged(privateKey string) {
 		dlg.pubkeyEdit.SetText(key.Public().String())
 	} else {
 		dlg.pubkeyEdit.SetText(l18n.Sprintf("(unknown)"))
+	}
+}
+
+func (dlg *EditDialog) currentConfigForUI() (*conf.Config, error) {
+	name := dlg.nameEdit.Text()
+	if name == "" {
+		name = "temporary"
+	}
+	return conf.FromWgQuick(dlg.syntaxEdit.Text(), name)
+}
+
+func (dlg *EditDialog) syncIncludedApplicationsList() {
+	cfg, err := dlg.currentConfigForUI()
+	for dlg.includedAppsListContainer.Children().Len() > 0 {
+		child := dlg.includedAppsListContainer.Children().At(0)
+		dlg.includedAppsListContainer.Children().Remove(child)
+		child.Dispose()
+	}
+	if err != nil {
+		label, _ := walk.NewTextLabel(dlg.includedAppsListContainer)
+		label.SetText(l18n.Sprintf("Unavailable until configuration parses successfully."))
+		dlg.clearIncludedAppsButton.SetEnabled(false)
+		return
+	}
+	if len(cfg.Interface.IncludedApplications) == 0 {
+		label, _ := walk.NewTextLabel(dlg.includedAppsListContainer)
+		label.SetText(l18n.Sprintf("No applications configured."))
+		dlg.clearIncludedAppsButton.SetEnabled(false)
+		return
+	}
+	dlg.clearIncludedAppsButton.SetEnabled(true)
+	for idx, appPath := range cfg.Interface.IncludedApplications {
+		dlg.addIncludedApplicationRow(idx, appPath)
+	}
+}
+
+func (dlg *EditDialog) addIncludedApplicationRow(idx int, appPath string) {
+	row, err := walk.NewComposite(dlg.includedAppsListContainer)
+	if err != nil {
+		return
+	}
+	row.SetBackground(panelBackgroundBrush)
+	layout := walk.NewHBoxLayout()
+	layout.SetMargins(walk.Margins{})
+	layout.SetSpacing(6)
+	row.SetLayout(layout)
+
+	pathEdit, err := walk.NewLineEdit(row)
+	if err == nil {
+		pathEdit.SetReadOnly(true)
+		pathEdit.SetText(appPath)
+		pathEdit.SetToolTipText(appPath)
+		pathEdit.SetMinMaxSize(walk.Size{0, 24}, walk.Size{0, 24})
+	}
+
+	editButton, err := walk.NewPushButton(row)
+	if err == nil {
+		editButton.SetText(l18n.Sprintf("&Edit"))
+		editButton.SetMinMaxSize(walk.Size{64, 24}, walk.Size{64, 24})
+		editButton.Clicked().Attach(func() {
+			dlg.onEditIncludedApplicationClicked(idx, appPath)
+		})
+	}
+
+	deleteButton, err := walk.NewPushButton(row)
+	if err == nil {
+		deleteButton.SetText("X")
+		deleteButton.SetMinMaxSize(walk.Size{28, 24}, walk.Size{28, 24})
+		deleteButton.Clicked().Attach(func() {
+			dlg.onRemoveIncludedApplicationClicked(idx)
+		})
+	}
+}
+
+func (dlg *EditDialog) setIncludedApplications(apps []string) error {
+	cfg, err := dlg.currentConfigForUI()
+	if err != nil {
+		return err
+	}
+	for _, app := range apps {
+		if !strings.EqualFold(filepath.Ext(app), ".exe") {
+			return fmt.Errorf("%s is not an .exe application", app)
+		}
+	}
+	cfg.Interface.IncludedApplications = append([]string(nil), apps...)
+	cfg.DeduplicateNetworkEntries()
+	dlg.syntaxEdit.SetText(cfg.ToWgQuick())
+	return nil
+}
+
+func (dlg *EditDialog) onAddIncludedApplicationsClicked() {
+	dlgFile := walk.FileDialog{
+		Filter: l18n.Sprintf("Applications (*.exe)|*.exe|All Files (*.*)|*.*"),
+		Title:  l18n.Sprintf("Select application(s) for split tunneling"),
+	}
+	if ok, err := dlgFile.ShowOpenMultiple(dlg); err != nil {
+		showErrorCustom(dlg, l18n.Sprintf("Unable to select applications"), err.Error())
+		return
+	} else if !ok {
+		return
+	}
+
+	cfg, err := dlg.currentConfigForUI()
+	if err != nil {
+		showErrorCustom(dlg, l18n.Sprintf("Unable to update split tunneling"), err.Error())
+		return
+	}
+	apps := append([]string(nil), cfg.Interface.IncludedApplications...)
+	apps = append(apps, dlgFile.FilePaths...)
+	if err := dlg.setIncludedApplications(apps); err != nil {
+		showErrorCustom(dlg, l18n.Sprintf("Unable to update split tunneling"), err.Error())
+	}
+}
+
+func (dlg *EditDialog) onEditIncludedApplicationClicked(idx int, currentPath string) {
+	dlgFile := walk.FileDialog{
+		FilePath: currentPath,
+		Filter:   l18n.Sprintf("Applications (*.exe)|*.exe|All Files (*.*)|*.*"),
+		Title:    l18n.Sprintf("Select replacement application"),
+	}
+	if ok, err := dlgFile.ShowOpen(dlg); err != nil {
+		showErrorCustom(dlg, l18n.Sprintf("Unable to select application"), err.Error())
+		return
+	} else if !ok {
+		return
+	}
+	cfg, err := dlg.currentConfigForUI()
+	if err != nil {
+		showErrorCustom(dlg, l18n.Sprintf("Unable to update split tunneling"), err.Error())
+		return
+	}
+	apps := append([]string(nil), cfg.Interface.IncludedApplications...)
+	if idx < 0 || idx >= len(apps) {
+		return
+	}
+	apps[idx] = filepath.Clean(dlgFile.FilePath)
+	if err := dlg.setIncludedApplications(apps); err != nil {
+		showErrorCustom(dlg, l18n.Sprintf("Unable to update split tunneling"), err.Error())
+	}
+}
+
+func (dlg *EditDialog) onRemoveIncludedApplicationClicked(idx int) {
+	cfg, err := dlg.currentConfigForUI()
+	if err != nil {
+		showErrorCustom(dlg, l18n.Sprintf("Unable to update split tunneling"), err.Error())
+		return
+	}
+	apps := append([]string(nil), cfg.Interface.IncludedApplications...)
+	if idx < 0 || idx >= len(apps) {
+		return
+	}
+	apps = append(apps[:idx], apps[idx+1:]...)
+	if err := dlg.setIncludedApplications(apps); err != nil {
+		showErrorCustom(dlg, l18n.Sprintf("Unable to update split tunneling"), err.Error())
+	}
+}
+
+func (dlg *EditDialog) onClearIncludedApplicationsClicked() {
+	if err := dlg.setIncludedApplications(nil); err != nil {
+		showErrorCustom(dlg, l18n.Sprintf("Unable to update split tunneling"), err.Error())
 	}
 }
 
