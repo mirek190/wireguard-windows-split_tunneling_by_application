@@ -285,6 +285,7 @@ func (conf *Config) ValidateSplitTunnelApplications(checkExists bool) error {
 	}
 
 	seen := make(map[string]bool, len(conf.Interface.IncludedApplications))
+	missing := make([]string, 0)
 	for _, application := range conf.Interface.IncludedApplications {
 		cleaned := filepath.Clean(application)
 		if !filepath.IsAbs(cleaned) {
@@ -301,11 +302,18 @@ func (conf *Config) ValidateSplitTunnelApplications(checkExists bool) error {
 		if checkExists {
 			info, err := os.Stat(cleaned)
 			if err != nil {
-				return &ParseError{l18n.Sprintf("Included application path does not exist"), application}
+				missing = append(missing, cleaned)
+				continue
 			}
 			if info.IsDir() {
 				return &ParseError{l18n.Sprintf("Included application path must point to a file"), application}
 			}
+		}
+	}
+	if len(missing) > 0 {
+		return &ParseError{
+			l18n.Sprintf("Split tunnelling applications with wrong paths - fix it"),
+			strings.Join(missing, "\n"),
 		}
 	}
 	return nil

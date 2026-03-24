@@ -9,6 +9,8 @@ If you've come here looking to simply run WireGuard for Windows, [the main downl
 - [The WireGuard Installer](https://download.wireguard.com/windows-client/wireguard-installer.exe) &ndash; This selects the most recent version for your architecture, downloads it, checks signatures and hashes, and installs it.
 - [Standalone MSIs](https://download.wireguard.com/windows-client/) &ndash; These are for system admins who wish to deploy the MSIs directly. For most end users, the ordinary installer takes care of downloading these automatically.
 
+For this custom fork, test packages for the per-application split-tunnelling build are published in the GitHub Releases section of this repository.
+
 ## Documentation
 
 In addition to this [`README.md`](README.md), the following documents are also available:

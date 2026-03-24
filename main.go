@@ -68,6 +68,7 @@ func usage() {
 	flags := [...]string{
 		l18n.Sprintf("(no argument): elevate and install manager service"),
 		"/installmanagerservice",
+		"/installmanagerservicequiet",
 		"/installtunnelservice CONFIG_PATH",
 		"/installsplittunneldriver",
 		"/installsplittunnelservice",
@@ -274,6 +275,15 @@ func main() {
 		checkForAdminDesktop()
 		time.Sleep(30 * time.Second)
 		fatalf("WireGuard system tray icon did not appear after 30 seconds.")
+		return
+	case "/installmanagerservicequiet":
+		if len(os.Args) != 2 {
+			usage()
+		}
+		err := manager.InstallManager()
+		if err != nil && err != manager.ErrManagerAlreadyRunning {
+			fatal(err)
+		}
 		return
 	case "/uninstallmanagerservice":
 		if len(os.Args) != 2 {

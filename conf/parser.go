@@ -24,6 +24,9 @@ type ParseError struct {
 }
 
 func (e *ParseError) Error() string {
+	if strings.ContainsRune(e.offender, '\n') || strings.Contains(strings.ToLower(e.why), "split tunnelling applications with wrong paths") {
+		return l18n.Sprintf("%s:\n%s", e.why, e.offender)
+	}
 	return l18n.Sprintf("%s: %q", e.why, e.offender)
 }
 

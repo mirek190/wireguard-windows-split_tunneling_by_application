@@ -75,6 +75,9 @@ func (s *ManagerService) Start(tunnelName string) error {
 	if err != nil {
 		return err
 	}
+	if err := c.ValidateSplitTunnelApplications(true); err != nil {
+		return err
+	}
 
 	// Figure out which tunnels have intersecting addresses/routes and stop those.
 	trackedTunnelsLock.Lock()
