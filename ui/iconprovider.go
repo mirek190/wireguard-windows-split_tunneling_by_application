@@ -6,6 +6,9 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
+
 	"github.com/lxn/walk"
 
 	"golang.zx2c4.com/wireguard/windows/l18n"
@@ -33,32 +36,13 @@ func iconWithOverlayForState(state manager.TunnelState, size int) (icon walk.Ima
 
 	wireguardIcon, err := loadLogoIcon(size)
 	if err != nil {
-		return
-	}
-
-	if state == manager.TunnelStopped {
-		return wireguardIcon, err // TODO: if we find something prettier than the gray dot, then remove this clause
-	}
-
-	iconSize := wireguardIcon.Size()
-	w := int(float64(iconSize.Width) * 0.65)
-	h := int(float64(iconSize.Height) * 0.65)
-	overlayBounds := walk.Rectangle{iconSize.Width - w, iconSize.Height - h, w, h}
-	overlayIcon, err := iconForState(state, overlayBounds.Width)
-	if err != nil {
-		return
-	}
-
-	icon = walk.NewPaintFuncImage(walk.Size{size, size}, func(canvas *walk.Canvas, bounds walk.Rectangle) error {
-		if err := canvas.DrawImageStretched(wireguardIcon, bounds); err != nil {
-			return err
+		wireguardIcon, err = loadSystemIcon("shell32", -16739, size)
+		if err != nil {
+			return nil, err
 		}
-		if err := canvas.DrawImageStretched(overlayIcon, overlayBounds); err != nil {
-			return err
-		}
-		return nil
-	})
+	}
 
+	icon = wireguardIcon
 	cachedOverlayIconsForWidthAndState[widthAndState{size, state}] = icon
 
 	return
@@ -73,11 +57,11 @@ func iconForState(state manager.TunnelState, size int) (icon *walk.Icon, err err
 	}
 	switch state {
 	case manager.TunnelStarted:
-		icon, err = loadSystemIcon("imageres", -106, size)
+		icon, err = loadStateIcon("green-dot.ico", 8, size)
 	case manager.TunnelStopped:
-		icon, err = walk.NewIconFromResourceIdWithSize(8, walk.Size{size, size}) // TODO: replace with real icon from imageres/shell32
+		icon, err = loadStateIcon("red-dot.ico", 8, size)
 	default:
-		icon, err = loadSystemIcon("shell32", -16739, size) // TODO: this doesn't look that great overlayed on the app icon
+		icon, err = loadStateIcon("dot.ico", 8, size)
 	}
 	if err == nil {
 		cachedIconsForWidthAndState[widthAndState{size, state}] = icon
@@ -129,6 +113,18 @@ func loadShieldIcon(size int) (icon *walk.Icon, err error) {
 	return
 }
 
+func loadStateIcon(fileName string, resourceID int, size int) (icon *walk.Icon, err error) {
+	for _, candidate := range logoIconPathCandidatesFor(fileName) {
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			icon, err = walk.NewIconFromFileWithSize(candidate, walk.Size{size, size})
+			if err == nil {
+				return
+			}
+		}
+	}
+	return walk.NewIconFromResourceIdWithSize(resourceID, walk.Size{size, size})
+}
+
 var cachedLogoIconsForWidth = make(map[int]*walk.Icon)
 
 func loadLogoIcon(size int) (icon *walk.Icon, err error) {
@@ -136,9 +132,46 @@ func loadLogoIcon(size int) (icon *walk.Icon, err error) {
 	if icon != nil {
 		return
 	}
+	for _, candidate := range logoIconPathCandidates() {
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			icon, err = walk.NewIconFromFileWithSize(candidate, walk.Size{size, size})
+			if err == nil {
+				cachedLogoIconsForWidth[size] = icon
+				return
+			}
+		}
+	}
 	icon, err = walk.NewIconFromResourceIdWithSize(7, walk.Size{size, size})
 	if err == nil {
 		cachedLogoIconsForWidth[size] = icon
 	}
 	return
+}
+
+func logoIconPathCandidates() []string {
+	exePath, err := os.Executable()
+	if err != nil {
+		return logoIconPathCandidatesFor("wireguard.ico")
+	}
+	exeDir := filepath.Dir(exePath)
+	return []string{
+		filepath.Join(exeDir, "ui", "icon", "wireguard.ico"),
+		filepath.Join(exeDir, "wireguard.ico"),
+		filepath.Join("ui", "icon", "wireguard.ico"),
+	}
+}
+
+func logoIconPathCandidatesFor(fileName string) []string {
+	exePath, err := os.Executable()
+	if err != nil {
+		return []string{
+			filepath.Join("ui", "icon", fileName),
+		}
+	}
+	exeDir := filepath.Dir(exePath)
+	return []string{
+		filepath.Join(exeDir, "ui", "icon", fileName),
+		filepath.Join(exeDir, fileName),
+		filepath.Join("ui", "icon", fileName),
+	}
 }

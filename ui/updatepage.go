@@ -28,8 +28,12 @@ func NewUpdatePage() (*UpdatePage, error) {
 		return nil, err
 	}
 	disposables.Add(up)
+	if err := initTheme(); err != nil {
+		return nil, err
+	}
 
 	up.SetTitle(l18n.Sprintf("An Update is Available!"))
+	up.SetBackground(pageBackgroundBrush)
 
 	tabIcon, _ := loadShieldIcon(16)
 	up.SetImage(tabIcon)

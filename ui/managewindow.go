@@ -71,10 +71,14 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 	}
 	mtw.SetTitle("WireGuard")
 	mtw.SetFont(font)
-	mtw.SetSize(walk.Size{675, 525})
-	mtw.SetMinMaxSize(walk.Size{500, 400}, walk.Size{0, 0})
+	if err := applyWindowTheme(mtw); err != nil {
+		return nil, err
+	}
+	mtw.SetSize(walk.Size{920, 620})
+	mtw.SetMinMaxSize(walk.Size{820, 520}, walk.Size{0, 0})
 	vlayout := walk.NewVBoxLayout()
-	vlayout.SetMargins(walk.Margins{5, 5, 5, 5})
+	vlayout.SetMargins(walk.Margins{12, 12, 12, 12})
+	vlayout.SetSpacing(10)
 	mtw.SetLayout(vlayout)
 	mtw.Closing().Attach(func(canceled *bool, reason walk.CloseReason) {
 		// "Close to tray" instead of exiting application
@@ -97,6 +101,7 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 	if mtw.tabs, err = walk.NewTabWidget(mtw); err != nil {
 		return nil, err
 	}
+	mtw.tabs.SetBackground(windowBackgroundBrush)
 
 	if mtw.tunnelsPage, err = NewTunnelsPage(); err != nil {
 		return nil, err

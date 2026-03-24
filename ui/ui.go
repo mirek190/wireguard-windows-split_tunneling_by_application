@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/lxn/walk"
-	"github.com/lxn/win"
 	"golang.org/x/sys/windows"
 
 	"golang.zx2c4.com/wireguard/windows/l18n"
@@ -92,8 +91,12 @@ func RunUI() {
 	}()
 
 	if tray == nil {
-		win.ShowWindow(mtw.Handle(), win.SW_MINIMIZE)
+		mtw.Show()
 	}
+	mtw.Show()
+	mtw.tunnelsPage.listView.SelectFirstActiveTunnel()
+	mtw.tabs.SetCurrentIndex(0)
+	raise(mtw.Handle())
 
 	mtw.Run()
 	if tray != nil {

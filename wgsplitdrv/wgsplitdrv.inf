@@ -1,0 +1,47 @@
+; SPDX-License-Identifier: MIT
+; Copyright (C) 2019-2026 WireGuard LLC. All Rights Reserved.
+
+[Version]
+Signature="$WINDOWS NT$"
+Class=NetService
+ClassGuid={4d36e974-e325-11ce-bfc1-08002be10318}
+Provider=%ManufacturerName%
+CatalogFile=wgsplitdrv.cat
+DriverVer=03/21/2026,1.0.0.0
+PnpLockdown=1
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %DiskName%,,,
+
+[SourceDisksFiles]
+wgsplitdrv.sys = 1
+
+[Manufacturer]
+%ManufacturerName% = Standard,NTamd64
+
+[Standard.NTamd64]
+%ServiceDescription% = WgSplitDrv_Install, Root\WireGuardSplitTunnelDriver
+
+[WgSplitDrv_Install.NT]
+CopyFiles = DriverCopyFiles
+
+[DriverCopyFiles]
+wgsplitdrv.sys
+
+[WgSplitDrv_Install.NT.Services]
+AddService = WireGuardSplitTunnelDriver,0x00000002,ServiceInstall
+
+[ServiceInstall]
+DisplayName    = %ServiceDescription%
+ServiceType    = 1
+StartType      = 3
+ErrorControl   = 1
+ServiceBinary  = %12%\wgsplitdrv.sys
+
+[Strings]
+ManufacturerName = "WireGuard LLC"
+DiskName = "WireGuard Split Tunnel Driver Disk"
+ServiceDescription = "WireGuard Split Tunnel Driver"

@@ -16,6 +16,7 @@ import (
 	"golang.zx2c4.com/wireguard/windows/conf"
 	"golang.zx2c4.com/wireguard/windows/l18n"
 	"golang.zx2c4.com/wireguard/windows/manager"
+	"golang.zx2c4.com/wireguard/windows/splittunnel"
 )
 
 type widgetsLine interface {
@@ -50,6 +51,8 @@ type interfaceView struct {
 	mtu          *labelTextLine
 	addresses    *labelTextLine
 	dns          *labelTextLine
+	splitTunnel  *labelTextLine
+	includedApps *labelTextLine
 	scripts      *labelTextLine
 	table        *labelTextLine
 	toggleActive *toggleActiveLine
@@ -111,17 +114,18 @@ func newLabelStatusLine(parent walk.Container) (*labelStatusLine, error) {
 	}
 	disposables.Add(lsl.label)
 	lsl.label.SetText(l18n.Sprintf("Status:"))
-	lsl.label.SetTextAlignment(walk.AlignHFarVNear)
+	lsl.label.SetTextAlignment(walk.AlignHNearVNear)
 
 	if lsl.statusComposite, err = walk.NewComposite(parent); err != nil {
 		return nil, err
 	}
 	disposables.Add(lsl.statusComposite)
 	layout := walk.NewHBoxLayout()
-	layout.SetMargins(walk.Margins{})
+	layout.SetMargins(walk.Margins{0, 0, 0, 0})
 	layout.SetAlignment(walk.AlignHNearVNear)
-	layout.SetSpacing(0)
+	layout.SetSpacing(6)
 	lsl.statusComposite.SetLayout(layout)
+	lsl.statusComposite.SetBackground(panelBackgroundBrush)
 
 	if lsl.statusImage, err = walk.NewImageView(lsl.statusComposite); err != nil {
 		return nil, err
@@ -137,6 +141,7 @@ func newLabelStatusLine(parent walk.Container) (*labelStatusLine, error) {
 	win.SetWindowLong(lsl.statusLabel.Handle(), win.GWL_EXSTYLE, win.GetWindowLong(lsl.statusLabel.Handle(), win.GWL_EXSTYLE)&^win.WS_EX_CLIENTEDGE)
 	lsl.statusLabel.SetReadOnly(true)
 	lsl.statusLabel.SetBackground(walk.NullBrush())
+	lsl.statusLabel.SetMinMaxSize(walk.Size{1, 0}, walk.Size{0, 0})
 	lsl.statusLabel.FocusedChanged().Attach(func() {
 		lsl.statusLabel.SetTextSelection(0, 0)
 	})
@@ -183,7 +188,7 @@ func newLabelTextLine(fieldName string, parent walk.Container) (*labelTextLine, 
 	}
 	disposables.Add(lt.label)
 	lt.label.SetText(fieldName)
-	lt.label.SetTextAlignment(walk.AlignHFarVNear)
+	lt.label.SetTextAlignment(walk.AlignHNearVNear)
 	lt.label.SetVisible(false)
 
 	if lt.text, err = walk.NewTextEdit(parent); err != nil {
@@ -194,6 +199,7 @@ func newLabelTextLine(fieldName string, parent walk.Container) (*labelTextLine, 
 	lt.text.SetCompactHeight(true)
 	lt.text.SetReadOnly(true)
 	lt.text.SetBackground(walk.NullBrush())
+	lt.text.SetMinMaxSize(walk.Size{1, 0}, walk.Size{0, 0})
 	lt.text.SetVisible(false)
 	lt.text.FocusedChanged().Attach(func() {
 		lt.text.SetTextSelection(0, 0)
@@ -247,13 +253,16 @@ func newToggleActiveLine(parent walk.Container) (*toggleActiveLine, error) {
 	}
 	disposables.Add(tal.composite)
 	layout := walk.NewHBoxLayout()
-	layout.SetMargins(walk.Margins{0, 0, 0, 6})
+	layout.SetMargins(walk.Margins{0, 8, 0, 0})
 	tal.composite.SetLayout(layout)
+	tal.composite.SetBackground(panelBackgroundBrush)
+	tal.composite.SetVisible(false)
 
 	if tal.button, err = walk.NewPushButton(tal.composite); err != nil {
 		return nil, err
 	}
 	disposables.Add(tal.button)
+	tal.button.SetMinMaxSize(walk.Size{124, 36}, walk.Size{124, 36})
 	walk.NewHSpacer(tal.composite)
 	tal.update(manager.TunnelStopped)
 
@@ -307,6 +316,8 @@ func newInterfaceView(parent walk.Container) (*interfaceView, error) {
 		{l18n.Sprintf("MTU:"), &iv.mtu},
 		{l18n.Sprintf("Addresses:"), &iv.addresses},
 		{l18n.Sprintf("DNS servers:"), &iv.dns},
+		{l18n.Sprintf("Split tunnel:"), &iv.splitTunnel},
+		{l18n.Sprintf("Included applications:"), &iv.includedApps},
 		{l18n.Sprintf("Scripts:"), &iv.scripts},
 		{l18n.Sprintf("Table:"), &iv.table},
 	}
@@ -358,7 +369,7 @@ func layoutInGrid(view widgetsLinesView, layout *walk.GridLayout) {
 			layout.SetRange(w1, walk.Rectangle{0, i, 1, 1})
 		}
 		if w2 != nil {
-			layout.SetRange(w2, walk.Rectangle{2, i, 1, 1})
+			layout.SetRange(w2, walk.Rectangle{1, i, 1, 1})
 		}
 	}
 }
@@ -367,7 +378,7 @@ func (iv *interfaceView) widgetsLines() []widgetsLine {
 	return iv.lines
 }
 
-func (iv *interfaceView) apply(c *conf.Interface) {
+func (iv *interfaceView) apply(c *conf.Interface, splitStatus string) {
 	if IsAdmin {
 		iv.publicKey.show(c.PrivateKey.Public().String())
 	} else {
@@ -407,6 +418,18 @@ func (iv *interfaceView) apply(c *conf.Interface) {
 		iv.dns.hide()
 	}
 
+	if len(splitStatus) > 0 {
+		iv.splitTunnel.show(splitStatus)
+	} else {
+		iv.splitTunnel.hide()
+	}
+
+	if len(c.IncludedApplications) > 0 {
+		iv.includedApps.show(strings.Join(c.IncludedApplications, "\r\n"))
+	} else {
+		iv.includedApps.hide()
+	}
+
 	var scriptsInUse []string
 	if len(c.PreUp) > 0 {
 		scriptsInUse = append(scriptsInUse, l18n.Sprintf("pre-up"))
@@ -434,6 +457,64 @@ func (iv *interfaceView) apply(c *conf.Interface) {
 		iv.table.show(l18n.Sprintf("off"))
 	} else {
 		iv.table.hide()
+	}
+}
+
+func splitTunnelStatus(config *conf.Config, state manager.TunnelState) string {
+	if config == nil || !config.HasSplitTunnelApplications() {
+		return ""
+	}
+	if state != manager.TunnelStarted {
+		return l18n.Sprintf("configured")
+	}
+	client, err := splittunnel.Dial()
+	if err != nil {
+		return l18n.Sprintf("service unavailable")
+	}
+	defer client.Close()
+	health, err := client.Health()
+	if err != nil {
+		if health != nil {
+			return splitTunnelStatusFromResultCode(health.ResultCode)
+		}
+		return l18n.Sprintf("service error")
+	}
+	query, err := client.QueryPolicy(config.Name)
+	if err != nil {
+		if query != nil {
+			return splitTunnelStatusFromResultCode(query.ResultCode)
+		}
+		return l18n.Sprintf("service error")
+	}
+	if !query.Present {
+		if health.Enforcing {
+			return l18n.Sprintf("not applied")
+		}
+		return l18n.Sprintf("backend unavailable")
+	}
+	if query.BackendApplied && query.BackendEnforcing {
+		stats, err := client.QueryStats(config.Name)
+		if err == nil && stats != nil {
+			return l18n.Sprintf("active, matches %d, proxied up %d B, down %d B", stats.MatchCount, stats.ProxyTxBytes, stats.ProxyRxBytes)
+		}
+		return l18n.Sprintf("active")
+	}
+	if query.BackendApplied {
+		return l18n.Sprintf("policy only")
+	}
+	return l18n.Sprintf("stored only")
+}
+
+func splitTunnelStatusFromResultCode(code splittunnel.ResultCode) string {
+	switch code {
+	case splittunnel.ResultCodeDriverNotPresent:
+		return l18n.Sprintf("driver missing")
+	case splittunnel.ResultCodeDriverNotReady:
+		return l18n.Sprintf("driver not ready")
+	case splittunnel.ResultCodeVersionMismatch:
+		return l18n.Sprintf("version mismatch")
+	default:
+		return l18n.Sprintf("service error")
 	}
 }
 
@@ -500,17 +581,14 @@ func newPaddedGroupGrid(parent walk.Container) (group *walk.GroupBox, err error)
 		}
 	}()
 	layout := walk.NewGridLayout()
-	layout.SetMargins(walk.Margins{10, 5, 10, 5})
-	layout.SetSpacing(0)
+	layout.SetMargins(walk.Margins{8, 10, 8, 10})
+	layout.SetSpacing(6)
+	layout.SetColumnStretchFactor(1, 1)
 	err = group.SetLayout(layout)
 	if err != nil {
 		return nil, err
 	}
-	spacer, err := walk.NewSpacerWithCfg(group, &walk.SpacerCfg{walk.GrowableHorz | walk.GreedyHorz, walk.Size{10, 0}, false})
-	if err != nil {
-		return nil, err
-	}
-	layout.SetRange(spacer, walk.Rectangle{1, 0, 1, 1})
+	group.SetBackground(pageBackgroundBrush)
 	return group, nil
 }
 
@@ -524,8 +602,14 @@ func NewConfView(parent walk.Container) (*ConfView, error) {
 		return nil, err
 	}
 	disposables.Add(cv)
+	if err := applyPageTheme(cv); err != nil {
+		return nil, err
+	}
+	cv.SetScrollbars(false, true)
 	vlayout := walk.NewVBoxLayout()
-	vlayout.SetMargins(walk.Margins{5, 0, 5, 0})
+	vlayout.SetAlignment(walk.AlignHNearVNear)
+	vlayout.SetMargins(walk.Margins{0, 0, 0, 0})
+	vlayout.SetSpacing(12)
 	cv.SetLayout(vlayout)
 	if cv.name, err = newPaddedGroupGrid(cv); err != nil {
 		return nil, err
@@ -662,7 +746,7 @@ func (cv *ConfView) setTunnel(tunnel *manager.Tunnel, config *conf.Config, state
 	}
 	cv.name.SetVisible(tunnel != nil)
 
-	cv.interfaze.apply(&config.Interface)
+	cv.interfaze.apply(&config.Interface, splitTunnelStatus(config, state))
 	cv.interfaze.status.update(state)
 	cv.interfaze.toggleActive.update(state)
 	inverse := make(map[*peerView]bool, len(cv.peers))

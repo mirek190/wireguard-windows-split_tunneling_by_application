@@ -25,15 +25,19 @@ import (
 type TunnelsPage struct {
 	*walk.TabPage
 
+	splitter      *walk.Splitter
 	listView      *ListView
 	listContainer walk.Container
 	listToolbar   *walk.ToolBar
 	confView      *ConfView
+	activateBtn   *walk.PushButton
+	editBtn       *walk.PushButton
 	fillerButton  *walk.PushButton
 	fillerHandler func()
 
 	fillerContainer        *walk.Composite
 	currentTunnelContainer *walk.Composite
+	tunnelChangedCB        *manager.TunnelChangeCallback
 }
 
 func NewTunnelsPage() (*TunnelsPage, error) {
@@ -46,33 +50,60 @@ func NewTunnelsPage() (*TunnelsPage, error) {
 		return nil, err
 	}
 	disposables.Add(tp)
+	if err := initTheme(); err != nil {
+		return nil, err
+	}
 
 	tp.SetTitle(l18n.Sprintf("Tunnels"))
-	tp.SetLayout(walk.NewHBoxLayout())
+	layout := walk.NewVBoxLayout()
+	layout.SetMargins(walk.Margins{2, 2, 2, 2})
+	layout.SetSpacing(2)
+	tp.SetLayout(layout)
+	tp.SetBackground(pageBackgroundBrush)
 
-	tp.listContainer, _ = walk.NewComposite(tp)
+	if tp.splitter, err = walk.NewHSplitter(tp); err != nil {
+		return nil, err
+	}
+	tp.splitter.SetBackground(pageBackgroundBrush)
+	tp.splitter.SetHandleWidth(4)
+	tp.splitter.SetPersistent(false)
+
+	tp.listContainer, _ = walk.NewComposite(tp.splitter)
+	tp.listContainer.SetBackground(panelBackgroundBrush)
 	vlayout := walk.NewVBoxLayout()
-	vlayout.SetMargins(walk.Margins{})
-	vlayout.SetSpacing(0)
+	vlayout.SetMargins(walk.Margins{3, 3, 3, 3})
+	vlayout.SetSpacing(4)
 	tp.listContainer.SetLayout(vlayout)
+	tp.listContainer.SetMinMaxSize(walk.Size{120, 0}, walk.Size{120, 0})
 
 	if tp.listView, err = NewListView(tp.listContainer); err != nil {
 		return nil, err
 	}
 
-	if tp.currentTunnelContainer, err = walk.NewComposite(tp); err != nil {
+	if tp.currentTunnelContainer, err = walk.NewComposite(tp.splitter); err != nil {
 		return nil, err
 	}
+	tp.currentTunnelContainer.SetBackground(panelBackgroundBrush)
 	vlayout = walk.NewVBoxLayout()
-	vlayout.SetMargins(walk.Margins{})
+	vlayout.SetAlignment(walk.AlignHNearVNear)
+	vlayout.SetMargins(walk.Margins{2, 2, 2, 2})
+	vlayout.SetSpacing(4)
 	tp.currentTunnelContainer.SetLayout(vlayout)
+	if stretch, ok := tp.splitter.Layout().(interface {
+		SetStretchFactor(walk.Widget, int) error
+	}); ok {
+		_ = stretch.SetStretchFactor(tp.listContainer.(walk.Widget), 1)
+		_ = stretch.SetStretchFactor(tp.currentTunnelContainer, 5)
+	}
+	tp.splitter.SetFixed(tp.listContainer.(walk.Widget), true)
 
 	if tp.fillerContainer, err = walk.NewComposite(tp); err != nil {
 		return nil, err
 	}
+	tp.fillerContainer.SetBackground(panelBackgroundBrush)
 	tp.fillerContainer.SetVisible(false)
 	hlayout := walk.NewHBoxLayout()
-	hlayout.SetMargins(walk.Margins{})
+	hlayout.SetMargins(walk.Margins{6, 6, 6, 6})
 	tp.fillerContainer.SetLayout(hlayout)
 	tp.fillerButton, _ = walk.NewPushButton(tp.fillerContainer)
 	tp.fillerButton.SetMinMaxSize(walk.Size{200, 0}, walk.Size{200, 0})
@@ -86,14 +117,25 @@ func NewTunnelsPage() (*TunnelsPage, error) {
 	if tp.confView, err = NewConfView(tp.currentTunnelContainer); err != nil {
 		return nil, err
 	}
+	vlayout.SetStretchFactor(tp.confView, 1)
 
 	controlsContainer, err := walk.NewComposite(tp.currentTunnelContainer)
 	if err != nil {
 		return nil, err
 	}
+	controlsContainer.SetBackground(panelBackgroundBrush)
 	hlayout = walk.NewHBoxLayout()
-	hlayout.SetMargins(walk.Margins{})
+	hlayout.SetMargins(walk.Margins{0, 4, 0, 0})
+	hlayout.SetSpacing(8)
 	controlsContainer.SetLayout(hlayout)
+
+	if tp.activateBtn, err = walk.NewPushButton(controlsContainer); err != nil {
+		return nil, err
+	}
+	tp.activateBtn.SetEnabled(false)
+	tp.activateBtn.SetText(l18n.Sprintf("&Activate"))
+	tp.activateBtn.SetMinMaxSize(walk.Size{124, 34}, walk.Size{124, 34})
+	tp.activateBtn.Clicked().Attach(tp.onTunnelsViewItemActivated)
 
 	walk.NewHSpacer(controlsContainer)
 
@@ -101,11 +143,15 @@ func NewTunnelsPage() (*TunnelsPage, error) {
 	if err != nil {
 		return nil, err
 	}
+	tp.editBtn = editTunnel
 	editTunnel.SetEnabled(false)
 	tp.listView.CurrentIndexChanged().Attach(func() {
-		editTunnel.SetEnabled(tp.listView.CurrentIndex() > -1)
+		hasTunnel := tp.listView.CurrentIndex() > -1
+		editTunnel.SetEnabled(hasTunnel)
+		tp.activateBtn.SetEnabled(hasTunnel)
 	})
 	editTunnel.SetText(l18n.Sprintf("&Edit"))
+	editTunnel.SetMinMaxSize(walk.Size{110, 34}, walk.Size{110, 34})
 	editTunnel.Clicked().Attach(tp.onEditTunnel)
 	editTunnel.SetVisible(IsAdmin)
 
@@ -115,6 +161,11 @@ func NewTunnelsPage() (*TunnelsPage, error) {
 	tp.listView.SelectedIndexesChanged().Attach(tp.onSelectedTunnelsChanged)
 	tp.listView.ItemActivated().Attach(tp.onTunnelsViewItemActivated)
 	tp.listView.CurrentIndexChanged().Attach(tp.updateConfView)
+	tp.tunnelChangedCB = manager.IPCClientRegisterTunnelChange(func(tunnel *manager.Tunnel, state, globalState manager.TunnelState, err error) {
+		tp.Synchronize(func() {
+			tp.updateActionButton(state, globalState)
+		})
+	})
 	tp.listView.Load(false)
 	tp.onTunnelsChanged()
 
@@ -133,6 +184,7 @@ func (tp *TunnelsPage) CreateToolbar() error {
 		return err
 	}
 	toolBarContainer.SetDoubleBuffering(true)
+	toolBarContainer.SetBackground(panelBackgroundBrush)
 	hlayout := walk.NewHBoxLayout()
 	hlayout.SetMargins(walk.Margins{})
 	toolBarContainer.SetLayout(hlayout)
@@ -275,7 +327,42 @@ func (tp *TunnelsPage) CreateToolbar() error {
 }
 
 func (tp *TunnelsPage) updateConfView() {
-	tp.confView.SetTunnel(tp.listView.CurrentTunnel())
+	tunnel := tp.listView.CurrentTunnel()
+	tp.confView.SetTunnel(tunnel)
+	if tunnel == nil {
+		tp.updateActionButton(manager.TunnelUnknown, manager.TunnelUnknown)
+		return
+	}
+	go func() {
+		state, _ := tunnel.State()
+		globalState, _ := manager.IPCClientGlobalState()
+		tp.Synchronize(func() {
+			tp.updateActionButton(state, globalState)
+		})
+	}()
+}
+
+func (tp *TunnelsPage) updateActionButton(state, globalState manager.TunnelState) {
+	if tp.activateBtn == nil {
+		return
+	}
+	tunnel := tp.listView.CurrentTunnel()
+	if tunnel == nil {
+		tp.activateBtn.SetVisible(false)
+		return
+	}
+	tp.activateBtn.SetVisible(true)
+	tp.activateBtn.SetEnabled(globalState == manager.TunnelStarted || globalState == manager.TunnelStopped)
+	switch state {
+	case manager.TunnelStarted:
+		tp.activateBtn.SetText(l18n.Sprintf("&Deactivate"))
+	case manager.TunnelStopped:
+		tp.activateBtn.SetText(l18n.Sprintf("&Activate"))
+	case manager.TunnelStarting, manager.TunnelStopping:
+		tp.activateBtn.SetText(textForState(state, true))
+	default:
+		tp.activateBtn.SetText(l18n.Sprintf("&Activate"))
+	}
 }
 
 func (tp *TunnelsPage) importFiles(paths []string) {

@@ -43,8 +43,15 @@ func launchUIProcess(executable string, args []string, workingDirectory string, 
 		return nil, err
 	}
 	defer attributeList.Delete()
+	desktop16, err := windows.UTF16PtrFromString(`winsta0\default`)
+	if err != nil {
+		return nil, err
+	}
 	si := &windows.StartupInfoEx{
-		StartupInfo:             windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfoEx{}))},
+		StartupInfo: windows.StartupInfo{
+			Cb:      uint32(unsafe.Sizeof(windows.StartupInfoEx{})),
+			Desktop: desktop16,
+		},
 		ProcThreadAttributeList: attributeList.List(),
 	}
 	if len(handles) == 0 {

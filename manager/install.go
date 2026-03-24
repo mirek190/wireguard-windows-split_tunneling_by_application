@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"golang.zx2c4.com/wireguard/windows/conf"
+	"golang.zx2c4.com/wireguard/windows/splittunnel"
 )
 
 var cachedServiceManager *mgr.Mgr
@@ -36,6 +38,13 @@ func serviceManager() (*mgr.Mgr, error) {
 var ErrManagerAlreadyRunning = errors.New("Manager already installed and running")
 
 func InstallManager() error {
+	if err := splittunnel.EnsureDriverInstalled(); err != nil {
+		return err
+	}
+	if err := splittunnel.InstallService(); err != nil {
+		return err
+	}
+
 	m, err := serviceManager()
 	if err != nil {
 		return err
@@ -96,13 +105,25 @@ func InstallManager() error {
 }
 
 func UninstallManager() error {
+	splitErr := splittunnel.UninstallService()
+	driverErr := splittunnel.UninstallDriver()
+
 	m, err := serviceManager()
 	if err != nil {
+		if splitErr != nil {
+			return splitErr
+		}
+		if driverErr != nil {
+			return driverErr
+		}
 		return err
 	}
 	serviceName := "WireGuardManager"
 	service, err := m.OpenService(serviceName)
 	if err != nil {
+		if splitErr != nil {
+			return splitErr
+		}
 		return err
 	}
 	service.Control(svc.Stop)
@@ -111,7 +132,13 @@ func UninstallManager() error {
 	if err != nil {
 		return err
 	}
-	return err2
+	if err2 != nil {
+		return err2
+	}
+	if splitErr != nil {
+		return splitErr
+	}
+	return driverErr
 }
 
 func InstallTunnel(configPath string) error {
@@ -119,14 +146,33 @@ func InstallTunnel(configPath string) error {
 	if err != nil {
 		return err
 	}
-	path, err := os.Executable()
+	configPath, err = filepath.Abs(configPath)
 	if err != nil {
-		return nil
+		return err
+	}
+	path, err := filepath.Abs(os.Args[0])
+	if err != nil {
+		path, err = os.Executable()
+		if err != nil {
+			return err
+		}
 	}
 
 	name, err := conf.NameFromPath(configPath)
 	if err != nil {
 		return err
+	}
+	requiresSplitTunnel, err := tunnelConfigRequiresSplitTunnel(configPath)
+	if err != nil {
+		return err
+	}
+	if requiresSplitTunnel {
+		if err := splittunnel.EnsureDriverInstalled(); err != nil {
+			return err
+		}
+		if err := splittunnel.InstallService(); err != nil {
+			return err
+		}
 	}
 
 	serviceName, err := conf.ServiceNameOfTunnel(name)
@@ -159,11 +205,16 @@ func InstallTunnel(configPath string) error {
 		}
 	}
 
+	dependencies := []string{"Nsi", "TcpIp"}
+	if requiresSplitTunnel {
+		dependencies = append(dependencies, splittunnel.ServiceName)
+	}
+
 	config := mgr.Config{
 		ServiceType:  windows.SERVICE_WIN32_OWN_PROCESS,
 		StartType:    mgr.StartAutomatic,
 		ErrorControl: mgr.ErrorNormal,
-		Dependencies: []string{"Nsi", "TcpIp"},
+		Dependencies: dependencies,
 		DisplayName:  "WireGuard Tunnel: " + name,
 		SidType:      windows.SERVICE_SID_TYPE_UNRESTRICTED,
 	}
@@ -175,6 +226,14 @@ func InstallTunnel(configPath string) error {
 	err = service.Start()
 	go trackTunnelService(name, service) // Pass off reference to handle.
 	return err
+}
+
+func tunnelConfigRequiresSplitTunnel(configPath string) (bool, error) {
+	cfg, err := conf.LoadFromPath(configPath)
+	if err != nil {
+		return false, err
+	}
+	return cfg.HasSplitTunnelApplications(), nil
 }
 
 func UninstallTunnel(name string) error {

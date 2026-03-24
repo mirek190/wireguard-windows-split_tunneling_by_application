@@ -262,14 +262,22 @@ func (tray *Tray) onTunnelChange(tunnel *manager.Tunnel, state, globalState mana
 				switch state {
 				case manager.TunnelStarted:
 					if !wasChecked {
-						icon, _ := iconWithOverlayForState(state, 128)
-						tray.ShowCustom(l18n.Sprintf("WireGuard Activated"), l18n.Sprintf("The %s tunnel has been activated.", tunnel.Name), icon)
+						icon, _ := iconWithOverlayForState(state, 32)
+						if icon != nil {
+							_ = tray.ShowCustom(l18n.Sprintf("WireGuard Activated"), l18n.Sprintf("The %s tunnel has been activated.", tunnel.Name), icon)
+						} else {
+							_ = tray.ShowInfo(l18n.Sprintf("WireGuard Activated"), l18n.Sprintf("The %s tunnel has been activated.", tunnel.Name))
+						}
 					}
 
 				case manager.TunnelStopped:
 					if wasChecked {
-						icon, _ := loadSystemIcon("imageres", -31, 128) // TODO: this icon isn't very good...
-						tray.ShowCustom(l18n.Sprintf("WireGuard Deactivated"), l18n.Sprintf("The %s tunnel has been deactivated.", tunnel.Name), icon)
+						icon, _ := iconForState(state, 32)
+						if icon != nil {
+							_ = tray.ShowCustom(l18n.Sprintf("WireGuard Deactivated"), l18n.Sprintf("The %s tunnel has been deactivated.", tunnel.Name), icon)
+						} else {
+							_ = tray.ShowWarning(l18n.Sprintf("WireGuard Deactivated"), l18n.Sprintf("The %s tunnel has been deactivated.", tunnel.Name))
+						}
 					}
 				}
 			}
@@ -282,7 +290,9 @@ func (tray *Tray) onTunnelChange(tunnel *manager.Tunnel, state, globalState mana
 
 func (tray *Tray) updateGlobalState(globalState manager.TunnelState) {
 	if icon, err := iconWithOverlayForState(globalState, 16); err == nil {
-		tray.SetIcon(icon)
+		if icon != nil {
+			_ = tray.SetIcon(icon)
+		}
 	}
 
 	actions := tray.ContextMenu().Actions()
@@ -291,7 +301,7 @@ func (tray *Tray) updateGlobalState(globalState manager.TunnelState) {
 	tray.SetToolTip(l18n.Sprintf("WireGuard: %s", textForState(globalState, true)))
 	stateText := textForState(globalState, false)
 	stateIcon, err := iconForState(globalState, 16)
-	if err == nil {
+	if err == nil && stateIcon != nil {
 		statusAction.SetImage(stateIcon)
 	}
 	statusAction.SetText(l18n.Sprintf("Status: %s", stateText))
@@ -358,7 +368,7 @@ func (tray *Tray) UpdateFound() {
 	tray.ContextMenu().Actions().Insert(tray.ContextMenu().Actions().Len()-2, action)
 
 	showUpdateBalloon := func() {
-		icon, _ := loadShieldIcon(128)
+		icon, _ := loadShieldIcon(32)
 		tray.ShowCustom(l18n.Sprintf("WireGuard Update Available"), l18n.Sprintf("An update to WireGuard is now available. You are advised to update as soon as possible."), icon)
 	}
 

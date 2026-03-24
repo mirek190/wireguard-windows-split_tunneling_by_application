@@ -62,6 +62,9 @@ func (conf *Config) ToWgQuick() string {
 	if conf.Interface.TableOff {
 		output.WriteString("Table = off\n")
 	}
+	if len(conf.Interface.IncludedApplications) > 0 {
+		output.WriteString(fmt.Sprintf("IncludedApplications = %s\n", strings.Join(conf.Interface.IncludedApplications, ", ")))
+	}
 
 	for _, peer := range conf.Peers {
 		output.WriteString("\n[Peer]\n")

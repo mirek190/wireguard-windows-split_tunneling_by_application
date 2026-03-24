@@ -107,7 +107,7 @@ func runAboutDialog(owner walk.Form) error {
 	copyrightFont, _ := walk.NewFont("Segoe UI", 7, 0)
 	copyrightLbl.SetFont(copyrightFont)
 	copyrightLbl.SetTextAlignment(walk.AlignHCenterVNear)
-	copyrightLbl.SetText("Copyright © 2015-2026 Jason A. Donenfeld. All Rights Reserved.")
+	copyrightLbl.SetText("Copyright © 2015-2026 Jason A. Donenfeld. All Rights Reserved.\nmodded by mirek190 - added split tunnelling")
 
 	buttonCP, err := walk.NewComposite(showingAboutDialog)
 	if err != nil {

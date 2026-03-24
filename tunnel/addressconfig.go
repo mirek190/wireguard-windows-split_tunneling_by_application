@@ -57,6 +57,7 @@ startOver:
 	tryTimes++
 
 	estimatedRouteCount := 0
+	splitMode := conf.HasSplitTunnelApplications()
 	for _, peer := range conf.Peers {
 		estimatedRouteCount += len(peer.AllowedIPs)
 	}
@@ -69,6 +70,9 @@ startOver:
 			route := winipcfg.RouteData{
 				Destination: allowedip.Masked(),
 				Metric:      0,
+			}
+			if splitMode {
+				route.Metric = 5000
 			}
 			if allowedip.Addr().Is4() {
 				if allowedip.Bits() == 0 {
@@ -123,7 +127,10 @@ startOver:
 	if conf.Interface.MTU > 0 {
 		ipif.NLMTU = uint32(conf.Interface.MTU)
 	}
-	if (family == windows.AF_INET && foundDefault4) || (family == windows.AF_INET6 && foundDefault6) {
+	if splitMode && ((family == windows.AF_INET && foundDefault4) || (family == windows.AF_INET6 && foundDefault6)) {
+		ipif.UseAutomaticMetric = false
+		ipif.Metric = 5000
+	} else if (family == windows.AF_INET && foundDefault4) || (family == windows.AF_INET6 && foundDefault6) {
 		ipif.UseAutomaticMetric = false
 		ipif.Metric = 0
 	}
@@ -145,7 +152,7 @@ startOver:
 
 func enableFirewall(conf *conf.Config, luid winipcfg.LUID) error {
 	doNotRestrict := true
-	if len(conf.Peers) == 1 && !conf.Interface.TableOff {
+	if !conf.HasSplitTunnelApplications() && len(conf.Peers) == 1 && !conf.Interface.TableOff {
 		for _, allowedip := range conf.Peers[0].AllowedIPs {
 			if allowedip.Bits() == 0 && allowedip == allowedip.Masked() {
 				doNotRestrict = false

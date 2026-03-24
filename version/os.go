@@ -193,6 +193,7 @@ func OsIsCore() bool {
 
 func OsName() string {
 	versionInfo := windows.RtlGetVersion()
+	winName := "Windows"
 	winType := ""
 	switch versionInfo.ProductType {
 	case 3:
@@ -200,8 +201,14 @@ func OsName() string {
 	case 2:
 		winType = " Controller"
 	}
+	if versionInfo.ProductType == 1 && versionInfo.MajorVersion == 10 && versionInfo.BuildNumber >= 22000 {
+		winName = "Windows 11"
+	}
 	if OsIsCore() {
 		winType += " Core"
 	}
-	return fmt.Sprintf("Windows%s %d.%d.%d", winType, versionInfo.MajorVersion, versionInfo.MinorVersion, versionInfo.BuildNumber)
+	if winName == "Windows 11" {
+		return fmt.Sprintf("%s%s %d.%d.%d", winName, winType, versionInfo.MajorVersion, versionInfo.MinorVersion, versionInfo.BuildNumber)
+	}
+	return fmt.Sprintf("%s%s %d.%d.%d", winName, winType, versionInfo.MajorVersion, versionInfo.MinorVersion, versionInfo.BuildNumber)
 }

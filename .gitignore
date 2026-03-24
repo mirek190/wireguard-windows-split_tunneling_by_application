@@ -11,6 +11,23 @@
 # Misc
 /locales/*/out.gotext.json
 /sign.bat
+/.toolchain
+/.deps-im
+/dist
+/dumplog.txt
+/RCa30860
+/resources_amd64.res
+/resources_build.rc
+/ringlogger/ringlogger_test.bin
+/wireguard.exe
+/wireguard.dll
+/wireguard-new.exe
+/wireguard-test.exe
+/vlc-test.conf
+/wgsplitdrv/Debug
+/wgsplitdrv/Release
+/ui/icon/*.png
+/ui/icon/render-*.html
 *.swp
 *.bak
 *.syso

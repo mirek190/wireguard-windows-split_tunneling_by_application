@@ -145,6 +145,8 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 					return
 				}
 			}
+		}
+		if elevatedToken != 0 {
 			runToken = elevatedToken
 		} else {
 			runToken = userToken
